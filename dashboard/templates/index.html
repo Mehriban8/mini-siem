@@ -347,6 +347,22 @@
   const severityColors = { critical: '#e24b4a', high: '#378ADD', medium: '#EF9F27', low: '#1D9E75' };
   let pieChart;
 
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+  }
+
+  function bindProcClicks(root) {
+    root.querySelectorAll('[data-proc]').forEach(n =>
+      n.addEventListener('click', () => openProcModal(n.dataset.proc)));
+  }
+
+  function bindAlertClicks(root, alerts) {
+    root.querySelectorAll('[data-alert-idx]').forEach(n =>
+      n.addEventListener('click', () => openAlertModal(alerts[Number(n.dataset.alertIdx)])));
+  }
+
   async function loadStats() {
     const res = await fetch('/api/stats');
     const data = await res.json();
@@ -363,14 +379,15 @@
     const max = data[0]?.count || 1;
     const el = document.getElementById('proc-list');
     el.innerHTML = data.map(d => `
-      <div class="proc-row" onclick="openProcModal('${d.process}')">
-        <span style="color:#7ab3cc; min-width:140px;">${d.process}</span>
+      <div class="proc-row" data-proc="${esc(d.process)}">
+        <span style="color:#7ab3cc; min-width:140px;">${esc(d.process)}</span>
         <div style="flex:1; margin: 0 10px; height:6px; background:rgba(255,255,255,0.05); border-radius:3px; align-self:center;">
           <div style="width:${Math.round(d.count/max*100)}%; height:100%; background:linear-gradient(90deg,#00d4ff,#0078a8); border-radius:3px;"></div>
         </div>
-        <span style="color:#4a7a9b; font-size:11px;">${d.count}</span>
+        <span style="color:#4a7a9b; font-size:11px;">${esc(d.count)}</span>
       </div>
     `).join('');
+    bindProcClicks(el);
   }
 
   async function loadPieChart() {
@@ -407,12 +424,14 @@
       el.innerHTML = '<div style="font-size:12px;color:#4a7a9b;">No alerts yet.</div>';
       return;
     }
-    el.innerHTML = data.slice(0, 5).map(a => `
-      <div class="alert-item" onclick='openAlertModal(${JSON.stringify(a)})'>
-        <div class="alert-title">${a.severity.toUpperCase()} — ${a.rule_name}</div>
-        <div class="alert-meta">${a.process || a.remote_ip || 'unknown'} · ${a.timestamp.slice(11,19)}</div>
+    const shown = data.slice(0, 5);
+    el.innerHTML = shown.map((a, i) => `
+      <div class="alert-item" data-alert-idx="${i}">
+        <div class="alert-title">${esc(a.severity.toUpperCase())} — ${esc(a.rule_name)}</div>
+        <div class="alert-meta">${esc(a.process || a.remote_ip || 'unknown')} · ${esc(a.timestamp.slice(11,19))}</div>
       </div>
     `).join('');
+    bindAlertClicks(el, shown);
   }
 
   async function loadConnections() {
@@ -424,18 +443,19 @@
       const label = c.domain || c.remote_ip;
       return `
         <div class="conn-row">
-          <span class="conn-process" onclick="openProcModal('${c.process}')">${c.process || 'unknown'}</span>
-          <span class="conn-ip" title="${c.remote_ip}">${label}:${c.remote_port}</span>
+          <span class="conn-process" data-proc="${esc(c.process)}">${esc(c.process || 'unknown')}</span>
+          <span class="conn-ip" title="${esc(c.remote_ip)}">${esc(label)}:${esc(c.remote_port)}</span>
           <span class="${warn ? 'conn-warn' : 'conn-ok'}">${warn ? '!' : 'ok'}</span>
         </div>
       `;
     }).join('');
+    bindProcClicks(el);
   }
 
   async function filterAlerts(btn, severity) {
     document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
-    const url = severity ? `/api/alerts/history?severity=${severity}` : '/api/alerts/history';
+    const url = severity ? `/api/alerts/history?severity=${encodeURIComponent(severity)}` : '/api/alerts/history';
     const res = await fetch(url);
     const data = await res.json();
     const el = document.getElementById('history-list');
@@ -443,27 +463,28 @@
       el.innerHTML = '<div style="font-size:12px;color:#4a7a9b;">No alerts found.</div>';
       return;
     }
-    el.innerHTML = data.map(a => {
+    el.innerHTML = data.map((a, i) => {
       const color = severityColors[a.severity] || '#4a7a9b';
       return `
-        <div class="alert-item" style="border-left-color:${color};" onclick='openAlertModal(${JSON.stringify(a)})'>
-          <div class="alert-title" style="color:${color};">${a.severity.toUpperCase()} — ${a.rule_name}</div>
-          <div class="alert-meta">${a.process || a.remote_ip || 'unknown'} · ${a.timestamp.slice(0,19).replace('T',' ')}</div>
+        <div class="alert-item" style="border-left-color:${color};" data-alert-idx="${i}">
+          <div class="alert-title" style="color:${color};">${esc(a.severity.toUpperCase())} — ${esc(a.rule_name)}</div>
+          <div class="alert-meta">${esc(a.process || a.remote_ip || 'unknown')} · ${esc(a.timestamp.slice(0,19).replace('T',' '))}</div>
         </div>
       `;
     }).join('');
+    bindAlertClicks(el, data);
   }
 
   function openAlertModal(a) {
     document.getElementById('alert-modal-title').textContent = `${a.severity.toUpperCase()} — ${a.rule_name}`;
     document.getElementById('alert-modal-body').innerHTML = `
-      <div class="modal-row"><span class="modal-key">Rule ID</span><span class="modal-val">${a.rule_id || '--'}</span></div>
-      <div class="modal-row"><span class="modal-key">Severity</span><span class="modal-val">${a.severity}</span></div>
-      <div class="modal-row"><span class="modal-key">Process</span><span class="modal-val">${a.process || '--'}</span></div>
-      <div class="modal-row"><span class="modal-key">Remote IP</span><span class="modal-val">${a.remote_ip || '--'}</span></div>
-      <div class="modal-row"><span class="modal-key">Remote Port</span><span class="modal-val">${a.remote_port || '--'}</span></div>
-      <div class="modal-row"><span class="modal-key">Time</span><span class="modal-val">${a.timestamp}</span></div>
-      <div class="modal-row"><span class="modal-key">Description</span><span class="modal-val">${a.description || '--'}</span></div>
+      <div class="modal-row"><span class="modal-key">Rule ID</span><span class="modal-val">${esc(a.rule_id || '--')}</span></div>
+      <div class="modal-row"><span class="modal-key">Severity</span><span class="modal-val">${esc(a.severity)}</span></div>
+      <div class="modal-row"><span class="modal-key">Process</span><span class="modal-val">${esc(a.process || '--')}</span></div>
+      <div class="modal-row"><span class="modal-key">Remote IP</span><span class="modal-val">${esc(a.remote_ip || '--')}</span></div>
+      <div class="modal-row"><span class="modal-key">Remote Port</span><span class="modal-val">${esc(a.remote_port || '--')}</span></div>
+      <div class="modal-row"><span class="modal-key">Time</span><span class="modal-val">${esc(a.timestamp)}</span></div>
+      <div class="modal-row"><span class="modal-key">Description</span><span class="modal-val">${esc(a.description || '--')}</span></div>
     `;
     document.getElementById('alert-modal-overlay').classList.add('active');
   }
@@ -489,8 +510,8 @@
 
     const conns = d.connections.length ? d.connections.map(c => `
       <div class="modal-row">
-        <span class="modal-val">${c.remote_ip}:${c.remote_port}</span>
-        <span class="modal-key">${c.status}</span>
+        <span class="modal-val">${esc(c.remote_ip)}:${esc(c.remote_port)}</span>
+        <span class="modal-key">${esc(c.status)}</span>
       </div>
     `).join('') : '<div style="font-size:11px;color:#4a7a9b;">No network connections.</div>';
 
@@ -498,17 +519,17 @@
       const color = severityColors[a.severity] || '#4a7a9b';
       return `
         <div class="modal-row">
-          <span style="color:${color};">${a.severity.toUpperCase()} — ${a.rule_name}</span>
-          <span class="modal-key">${a.timestamp.slice(11,19)}</span>
+          <span style="color:${color};">${esc(a.severity.toUpperCase())} — ${esc(a.rule_name)}</span>
+          <span class="modal-key">${esc(a.timestamp.slice(11,19))}</span>
         </div>
       `;
     }).join('') : '<div style="font-size:11px;color:#4a7a9b;">No alerts.</div>';
 
     document.getElementById('proc-modal-body').innerHTML = `
-      <div class="modal-row"><span class="modal-key">Username</span><span class="modal-val">${d.username || '--'}</span></div>
-      <div class="modal-row"><span class="modal-key">Seen count</span><span class="modal-val">${d.seen_count}</span></div>
-      <div class="modal-row"><span class="modal-key">First seen</span><span class="modal-val">${d.first_seen?.slice(0,19).replace('T',' ') || '--'}</span></div>
-      <div class="modal-row"><span class="modal-key">Last seen</span><span class="modal-val">${d.last_seen?.slice(0,19).replace('T',' ') || '--'}</span></div>
+      <div class="modal-row"><span class="modal-key">Username</span><span class="modal-val">${esc(d.username || '--')}</span></div>
+      <div class="modal-row"><span class="modal-key">Seen count</span><span class="modal-val">${esc(d.seen_count)}</span></div>
+      <div class="modal-row"><span class="modal-key">First seen</span><span class="modal-val">${esc(d.first_seen?.slice(0,19).replace('T',' ') || '--')}</span></div>
+      <div class="modal-row"><span class="modal-key">Last seen</span><span class="modal-val">${esc(d.last_seen?.slice(0,19).replace('T',' ') || '--')}</span></div>
       <div class="modal-section">NETWORK CONNECTIONS</div>
       ${conns}
       <div class="modal-section">ALERTS</div>
